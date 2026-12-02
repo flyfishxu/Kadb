@@ -37,6 +37,27 @@ class KadbFileBinaryCompatibilityTest {
     }
 
     @Test
+    fun originalFileOverloadsRemainVisibleToCompiledJvmConsumers() {
+        val lookup = MethodHandles.publicLookup()
+        val owner = Kadb::class.java
+        val void = Void.TYPE
+        // Resolve the pre-migration JVM descriptors, including inherited methods.
+        lookup.findVirtual(owner, "push", MethodType.methodType(
+            void, File::class.java, String::class.java,
+            Int::class.javaPrimitiveType!!, Long::class.javaPrimitiveType!!,
+        ))
+        lookup.findVirtual(owner, "pull", MethodType.methodType(
+            void, File::class.java, String::class.java,
+        ))
+        lookup.findVirtual(owner, "install", MethodType.methodType(
+            void, File::class.java, Array<String>::class.java,
+        ))
+        lookup.findVirtual(owner, "installMultiple", MethodType.methodType(
+            void, List::class.java, Array<String>::class.java,
+        ))
+    }
+
+    @Test
     fun oldFilePushDefaultDescriptorResolvesAndHonorsDefaultMasks() {
         // Resolve exactly the symbolic owner and descriptor emitted by Kotlin before File
         // overloads moved into the platform compatibility superclass.

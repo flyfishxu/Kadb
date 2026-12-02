@@ -167,6 +167,12 @@ push/pull with matching SHA-256, two reconnects and temporary-file cleanup all
 passed. This is simulator-to-Android evidence; physical iPhone execution and
 Bonjour permission prompts in a host app remain unverified.
 
+### Compatibility with existing consumers
+
+Kadb 2.1.1 was built against Android compileSdk 36 and used a JVM toolchain of 21. Both 2.1.5 and the iOS source preview use compileSdk 37 and JVM toolchain 25. Android minSdk remains 23. These are library build settings, not a promise that consumer projects must use the same Java language target or Android targetSdk.
+
+For release acceptance, validate independent Android consumers using compileSdk 37 and a desktop consumer against the candidate artifacts. Separately check and document the migration requirements for projects still using the 2.1.1 / compileSdk 36 configuration. A successful ABI comparison against 2.1.5 alone does not establish build compatibility with older consumer configurations.
+
 ### Release checklist
 
 Before merging the iOS preview into the default branch or publishing a new release:

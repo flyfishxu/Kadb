@@ -167,6 +167,18 @@ push/pull with matching SHA-256, two reconnects and temporary-file cleanup all
 passed. This is simulator-to-Android evidence; physical iPhone execution and
 Bonjour permission prompts in a host app remain unverified.
 
+### Release checklist
+
+Before merging the iOS preview into the default branch or publishing a new release:
+
+- Compare the public Android/JVM API and ABI against the last published artifacts, including compiled clients and overload compatibility.
+- Run the existing Android host and JVM test suites on a clean non-macOS runner. Adding iOS must not make existing platform builds depend on the Apple toolchain.
+- On a macOS Apple Silicon runner, compile both iOS targets and run simulator unit tests. Keep hardware-dependent tests separate from the standard suite.
+- Validate the packaged artifacts in independent consumer projects, rather than relying on project-to-project Gradle dependencies. Verify that published metadata advertises the intended variants and that bundled third-party notices accompany distribution.
+- Record physical iPhone acceptance and host application lifecycle/permission behavior separately from simulator results.
+- Publish under a new version; do not overwrite or imply that previously released 2.1.5 artifacts support iOS.
+- Document Swift interoperability separately once a Swift consumer has been verified. A generated framework alone is not proof of a supported Swift API.
+
 ## Shared Code and Platform Backends
 
 `commonMain` owns the ADB protocol, pairing state machine, roles/labels/nonce

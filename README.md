@@ -21,6 +21,8 @@ Both Kadb and WearOS Toolbox are developed by Flyfish Studio.
 
 ## Installation
 
+The examples below use the published Android/JVM artifacts. The iOS implementation on this branch is a source-only preview; the published 2.1.5 artifacts do not contain iOS variants. A new version must be published before iOS consumers can use Maven Central coordinates. See the [iOS support status and release checklist](docs/platform.md#ios).
+
 ```kotlin
 dependencies {
     implementation("com.flyfishxu:kadb:2.1.5")
@@ -79,7 +81,7 @@ Discovered endpoints can be passed to `Kadb.create(host, port)` or `Kadb.pair(ho
 | APK install | `install(...)`, `installMultiple(...)`, `uninstall(...)` |
 | Port forwarding | `tcpForward(...)` |
 | Transport reuse | `resetConnection()` |
-| Optional mDNS discovery | `KadbMdnsAndroid`, `KadbMdnsJvm` |
+| Optional mDNS discovery | `KadbMdnsAndroid`, `KadbMdnsJvm`; iOS source preview: `KadbMdnsIos` |
 
 ## Examples
 
@@ -131,6 +133,7 @@ dependencies {
 
 - Kadb is a direct client library; transport brokering and adb server-style device tracking are out of scope.
 - USB connections are available on Android and desktop JVM. A device's USB interface must be released by other tools before Kadb can claim it.
+- The iOS source preview targets iOS 15+ on arm64 devices and Apple Silicon simulators. Intel simulators and iOS USB are not supported. Physical iPhone validation is still pending.
 
 ## Documentation
 

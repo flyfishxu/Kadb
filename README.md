@@ -23,7 +23,7 @@ Both Kadb and WearOS Toolbox are developed by Flyfish Studio.
 
 ```kotlin
 dependencies {
-    implementation("com.flyfishxu:kadb:2.1.5")
+    implementation("com.flyfishxu:kadb:2.2.0")
 }
 ```
 
@@ -31,7 +31,7 @@ Optional mDNS discovery:
 
 ```kotlin
 dependencies {
-    implementation("com.flyfishxu:kadb-mdns:2.1.5")
+    implementation("com.flyfishxu:kadb-mdns:2.2.0")
 }
 ```
 
@@ -122,7 +122,7 @@ Example JVM pairing dependency:
 
 ```kotlin
 dependencies {
-    implementation("com.flyfishxu:kadb:2.1.5")
+    implementation("com.flyfishxu:kadb:2.2.0")
     implementation("org.conscrypt:conscrypt-openjdk-uber:2.5.2")
 }
 ```

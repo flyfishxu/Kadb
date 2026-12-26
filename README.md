@@ -78,7 +78,7 @@ Discovered endpoints can be passed to `Kadb.create(host, port)` or `Kadb.pair(ho
 | Wireless pairing | `Kadb.pair(...)` |
 | Shell | `shell(...)`, `openShell()`, `openPtyShellSession()` |
 | File transfer | `push(...)`, `pull(...)`, `openSync()` |
-| APK install | `install(...)`, `installMultiple(...)`, `uninstall(...)` |
+| APK install | `install(...)`, `installMultiplePaths(...)`, `installMultiple(...)` (Android/JVM), `uninstall(...)` |
 | Port forwarding | `tcpForward(...)` |
 | Transport reuse | `resetConnection()` |
 | Optional mDNS discovery | `KadbMdnsAndroid`, `KadbMdnsJvm`; iOS source preview: `KadbMdnsIos` |

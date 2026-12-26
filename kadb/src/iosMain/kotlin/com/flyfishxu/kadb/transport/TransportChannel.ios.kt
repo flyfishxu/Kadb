@@ -16,6 +16,9 @@ import kotlin.time.TimeSource
 internal actual interface TransportChannel : Closeable {
     actual val mayHaveStaleStreamPackets: Boolean get() = false
     actual val isOpen: Boolean
+    fun read(bytes: ByteArray, offset: Int, count: Int, timeoutMs: Long): Int
+    fun write(bytes: ByteArray, offset: Int, count: Int, timeoutMs: Long)
+    fun startTls(keys: List<AdbKeyPair>, timeoutMs: Long)
 }
 
 /** Owns the native socket for both plaintext ADB and its in-place STLS upgrade. */
@@ -32,7 +35,7 @@ internal class PosixTransportChannel private constructor(private val handle: CPo
 
     override fun close() = kadb_io_close(handle)
 
-    internal fun read(bytes: ByteArray, offset: Int, count: Int, timeoutMs: Long): Int {
+    override fun read(bytes: ByteArray, offset: Int, count: Int, timeoutMs: Long): Int {
         require(offset >= 0 && count >= 0 && offset <= bytes.size - count)
         if (count == 0) return 0
         return nativeIoCall { error ->
@@ -45,7 +48,7 @@ internal class PosixTransportChannel private constructor(private val handle: CPo
         }
     }
 
-    internal fun write(bytes: ByteArray, offset: Int, count: Int, timeoutMs: Long) {
+    override fun write(bytes: ByteArray, offset: Int, count: Int, timeoutMs: Long) {
         require(offset >= 0 && count >= 0 && offset <= bytes.size - count)
         if (count == 0) return
         val started = TimeSource.Monotonic.markNow()
@@ -67,7 +70,7 @@ internal class PosixTransportChannel private constructor(private val handle: CPo
         }
     }
 
-    internal fun startTls(keys: List<AdbKeyPair>, timeoutMs: Long) {
+    override fun startTls(keys: List<AdbKeyPair>, timeoutMs: Long) {
         nativeIoCall { error ->
             for (key in keys) {
                 key.privateKeyPem.usePinned { privateKey ->

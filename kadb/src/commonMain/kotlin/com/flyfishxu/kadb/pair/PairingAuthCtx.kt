@@ -62,7 +62,7 @@ internal class PairingAuthCtx private constructor(private val crypto: PairingCry
     }
 
     companion object {
-        internal fun create(password: ByteArray): PairingAuthCtx? {
+        internal fun createAlice(password: ByteArray): PairingAuthCtx? {
             val crypto = PairingCrypto(CLIENT_NAME, SERVER_NAME)
             return try {
                 PairingAuthCtx(crypto, password)
@@ -76,8 +76,6 @@ internal class PairingAuthCtx private constructor(private val crypto: PairingCry
         }
     }
 }
-
-internal fun PairingAuthCtx.Companion.createAlice(password: ByteArray): PairingAuthCtx? = create(password)
 
 /** Only the cryptographic primitives require a platform implementation. */
 internal expect class PairingCrypto(myName: ByteArray, theirName: ByteArray) {

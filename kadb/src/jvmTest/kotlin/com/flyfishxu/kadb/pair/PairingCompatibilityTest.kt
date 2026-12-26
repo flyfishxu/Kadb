@@ -4,6 +4,7 @@ import com.flyfish233.crypto.spake2.Spake2Context
 import com.flyfish233.crypto.spake2.Spake2Role
 import com.flyfishxu.kadb.cert.CertUtils
 import com.flyfishxu.kadb.cert.KadbCertPolicy
+import kotlinx.coroutines.runBlocking
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
@@ -94,8 +95,9 @@ class PairingCompatibilityTest {
                     }
                 }
             }
-            PairingConnectionCtx(server.inetAddress.hostAddress, server.localPort, code, identity.keyPair, name).use {
-                if (wrongCode) assertFailsWith<IOException> { it.start() } else it.start()
+            runBlocking {
+                suspend fun pair() = pairDevice(server.inetAddress.hostAddress, server.localPort, code, identity.keyPair, name)
+                if (wrongCode) assertFailsWith<IOException> { pair() } else pair()
             }
             peer.get(10, TimeUnit.SECONDS)
             assertTrue(code.all { it == 0.toByte() }, "Closing pairing must erase the supplied password")

@@ -12,7 +12,7 @@ import com.flyfishxu.kadb.core.AdbProtocol
 import com.flyfishxu.kadb.exception.AdbStreamClosed
 import com.flyfishxu.kadb.exception.PlatformInterruptedException
 import com.flyfishxu.kadb.forwarding.TcpForwarder
-import com.flyfishxu.kadb.pair.PairingConnectionCtx
+import com.flyfishxu.kadb.pair.pairDevice
 import com.flyfishxu.kadb.shell.AdbPtyShellSession
 import com.flyfishxu.kadb.shell.AdbShellResponse
 import com.flyfishxu.kadb.shell.AdbShellStream
@@ -23,6 +23,7 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okio.*
@@ -169,7 +170,7 @@ class Kadb(
         }
     }
 
-    fun installMultiple(apks: Collection<Path>, vararg options: String) {
+    fun installMultiplePaths(apks: Collection<Path>, vararg options: String) {
         val installOptions = nonBlankOptions(options)
         val sessionMode = installSessionMode()
         val sessionId = createInstallSession(apks.sumOf { it.fileSize() }, installOptions, sessionMode)
@@ -479,8 +480,8 @@ class Kadb(
         private const val DEFAULT_TERM_TYPE = "xterm-256color"
 
         suspend fun pair(host: String, port: Int, pairingCode: String, name: String = defaultDeviceName()) =
-            withContext(Dispatchers.Default) {
-                PairingConnectionCtx(host, port, pairingCode.encodeToByteArray(), loadKeyPair(), name).use { it.start() }
+            withContext(Dispatchers.IO) {
+                pairDevice(host, port, pairingCode.encodeToByteArray(), loadKeyPair(), name)
             }
 
         fun create(

@@ -10,21 +10,20 @@ import kotlin.coroutines.resumeWithException
 internal actual suspend fun upgradeTls(
     channel: TransportChannel, host: String, port: Int, keys: HostKeySet, timeoutMs: Long
 ): TransportChannel {
-    val socket = channel as PosixTransportChannel
     return try {
         withContext(Dispatchers.IO) {
             suspendCancellableCoroutine { continuation ->
-                continuation.invokeOnCancellation { socket.close() }
+                continuation.invokeOnCancellation { channel.close() }
                 try {
-                    socket.startTls(keys.keyPairs, timeoutMs)
-                    continuation.resume(socket, onCancellation = { _, value, _ -> value.close() })
+                    channel.startTls(keys.keyPairs, timeoutMs)
+                    continuation.resume(channel, onCancellation = { _, value, _ -> value.close() })
                 } catch (error: Throwable) {
                     continuation.resumeWithException(error)
                 }
             }
         }
     } catch (error: Throwable) {
-        socket.close()
+        channel.close()
         throw error
     }
 }

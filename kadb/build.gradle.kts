@@ -8,6 +8,7 @@ plugins {
 apply(from = "gradle/ios-native.gradle.kts")
 
 kotlin {
+    val boringSslLicense = file("third_party/boringssl/LICENSE")
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         val nativeOutput = layout.buildDirectory.dir("native/${target.name}")
         val buildNative = tasks.named("buildNative${target.name.replaceFirstChar(Char::uppercaseChar)}")
@@ -22,10 +23,26 @@ kotlin {
             inputs.files(nativeOutput.map { it.file("libkadb_native.a") },
                 nativeOutput.map { it.file("libssl.a") }, nativeOutput.map { it.file("libcrypto.a") })
         }
+        // Keep the notice with the static archives, including in Maven distributions.
+        tasks.withType<Zip>().configureEach {
+            when (name) {
+                "${target.name}Cinterop-kadbNativeKlib" -> from(boringSslLicense) {
+                    into("default/resources")
+                    rename { "LICENSE-BoringSSL" }
+                }
+                "${target.name}SourcesJar" -> from(boringSslLicense) { into("third_party/boringssl") }
+            }
+        }
         target.binaries.framework {
             baseName = "Kadb"
             isStatic = true
             binaryOption("bundleId", "com.flyfishxu.kadb")
+            linkTaskProvider.configure {
+                inputs.file(boringSslLicense)
+                doLast {
+                    boringSslLicense.copyTo(outputFile.get().resolve("LICENSE-BoringSSL"), overwrite = true)
+                }
+            }
         }
     }
 

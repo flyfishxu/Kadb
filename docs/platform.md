@@ -109,10 +109,11 @@ Further detail: [kadbcert.md](kadbcert.md)
 
 Targets: `iosArm64` and `iosSimulatorArm64`, with a minimum deployment target of
 15.0. The library remains a synchronous ADB API: run shell, sync and install work
-off the application's main thread. Pairing is suspending.
-DNS/TCP establishment currently observes coroutine cancellation after the native
-connect returns (OS/configured timeout); active TLS handshake cancellation closes
-the socket promptly.
+off the application's main thread. The suspending `Kadb.pair` uses a 10-second
+timeout for TCP connect, TLS handshake and each socket read or write. Cancelling
+the coroutine closes the active pairing socket during TLS or frame exchange.
+During DNS lookup or TCP establishment, cancellation takes effect when the
+native connect returns. The TCP timeout starts after DNS resolution.
 
 ```kotlin
 import okio.Path.Companion.toPath
@@ -140,6 +141,8 @@ The iOS KLIB bundles static native archives; applications consuming the artifact
 do not need to install BoringSSL. All upstream symbols use the `KADB_BSSL` prefix
 to avoid collisions with other embedded TLS libraries. Retain the bundled
 [BoringSSL license](../kadb/third_party/boringssl/LICENSE) when distributing it.
+It is included as `default/resources/LICENSE-BoringSSL` in the cinterop KLIB
+and as `LICENSE-BoringSSL` in each framework.
 
 ### Build and verify
 
@@ -187,7 +190,7 @@ Before merging the iOS preview into the default branch or publishing a new relea
 
 ## Shared Code and Platform Backends
 
-`commonMain` owns the ADB protocol, pairing state machine, roles/labels/nonce
+`commonMain` owns the ADB protocol, pairing exchange, roles/labels/nonce
 counters, PEM encoding, ADB public-key name framing, shell/sync/install logic,
 identity lifecycle and message queue. It uses Kotlin APIs and Okio. UTF-8 device
 names are encoded by byte length, preserving the terminal NUL even for Chinese
@@ -199,9 +202,10 @@ Foundation blocking primitives and platform integration through the same small
 internal boundaries. Blocking locks remain reentrant; a coroutine `Mutex` is not
 a replacement for the synchronous queue's condition waits.
 
-Common file APIs now use Okio `Path`, and batch installation accepts
-`Collection<Path>`. Existing Android/JVM `File` calls remain source-compatible
-through `KadbFileCompatibility`. A JVM bridge preserves the original generated
+Common file APIs use Okio `Path`. For batch installation, use
+`installMultiplePaths(Collection<Path>, ...)`. Android/JVM retain
+`installMultiple(List<File>, ...)` and the other `File` calls through
+`KadbFileCompatibility`. A JVM bridge preserves the original generated
 `Kadb.push$default` descriptor for compiled Kotlin callers, and file metadata
 continues to follow symbolic links. `Source`/`Sink` APIs and `OkioFilePrivateKeyStore` remain available on all
 three platforms.

@@ -17,7 +17,7 @@ actual abstract class KadbFileCompatibility actual internal constructor() {
     fun install(file: File, vararg options: String) = fileClient.install(file.toOkioPath(), *options)
 
     fun installMultiple(apks: List<File>, vararg options: String) =
-        fileClient.installMultiple(apks.map { it.toOkioPath() }, *options)
+        fileClient.installMultiplePaths(apks.map { it.toOkioPath() }, *options)
 
     companion object {
         /** Resolves the original Kadb.push$default descriptor for already compiled Kotlin callers. */

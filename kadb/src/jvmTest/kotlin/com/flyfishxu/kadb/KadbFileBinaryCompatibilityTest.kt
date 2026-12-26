@@ -37,6 +37,12 @@ class KadbFileBinaryCompatibilityTest {
     }
 
     @Test
+    fun emptyListStillResolvesToFileInstall() {
+        val client = Kadb("127.0.0.1", 5555).also { it.close() }
+        assertFailsWith<IOException> { client.installMultiple(emptyList()) }
+    }
+
+    @Test
     fun originalFileOverloadsRemainVisibleToCompiledJvmConsumers() {
         val lookup = MethodHandles.publicLookup()
         val owner = Kadb::class.java

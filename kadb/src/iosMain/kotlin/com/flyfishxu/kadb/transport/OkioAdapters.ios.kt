@@ -8,7 +8,7 @@ import okio.Timeout
 private const val BUFFER_SIZE = 64 * 1024
 
 internal actual fun TransportChannel.asOkioSource(readTimeoutMs: Long): Source {
-    val channel = this as PosixTransportChannel
+    val channel = this
     return object : Source {
         private val scratch = ByteArray(BUFFER_SIZE)
 
@@ -28,7 +28,7 @@ internal actual fun TransportChannel.asOkioSource(readTimeoutMs: Long): Source {
 }
 
 internal actual fun TransportChannel.asOkioSink(writeTimeoutMs: Long): Sink {
-    val channel = this as PosixTransportChannel
+    val channel = this
     return object : Sink {
         private val scratch = ByteArray(BUFFER_SIZE)
 

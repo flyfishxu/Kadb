@@ -6,38 +6,24 @@ import okio.Closeable
 import okio.EOFException
 
 internal actual class PairingTlsConnection actual constructor(
-    private val host: String, private val port: Int, private val keyPair: AdbKeyPair
+    host: String, port: Int, private val keyPair: AdbKeyPair
 ) : Closeable {
-    private var channel: PosixTransportChannel? = null
+    private val timeout = PAIRING_TIMEOUT_MS.toLong()
+    private val channel = PosixTransportChannel.connect(host, port, timeout)
 
-    actual fun start() {
-        check(channel == null) { "Pairing TLS already started" }
-        val socket = PosixTransportChannel.connect(host, port, 0)
-        channel = socket
-        try {
-            socket.startTls(listOf(keyPair), 0)
-        } catch (error: Throwable) {
-            close()
-            throw error
-        }
-    }
-
-    actual fun exportKeyingMaterial(): ByteArray = checkNotNull(channel).exportPairingKey()
+    actual fun start() = channel.startTls(listOf(keyPair), timeout)
+    actual fun exportKeyingMaterial(): ByteArray = channel.exportPairingKey()
 
     actual fun readFully(bytes: ByteArray) {
-        val socket = checkNotNull(channel)
         var offset = 0
         while (offset < bytes.size) {
-            val count = socket.read(bytes, offset, bytes.size - offset, 0)
+            val count = channel.read(bytes, offset, bytes.size - offset, timeout)
             if (count < 0) throw EOFException("Pairing TLS connection ended")
             offset += count
         }
     }
 
-    actual fun write(bytes: ByteArray) = checkNotNull(channel).write(bytes, 0, bytes.size, 0)
-
-    actual override fun close() {
-        channel?.close()
-        channel = null
-    }
+    actual fun write(bytes: ByteArray) = channel.write(bytes, 0, bytes.size, timeout)
+    actual fun cancel() = channel.close()
+    actual override fun close() = channel.close()
 }

@@ -4,9 +4,9 @@ This page documents the platform-specific runtime requirements and behavior diff
 
 ## Build compatibility
 
-The source build uses JDK 25. The Android and JVM artifacts built from this branch
-target Java 17 and use Kotlin 2.2 metadata. Android consumers need `compileSdk 36`
-or newer. These changes are not included in the published 2.1.5 artifacts.
+The Android and JVM artifacts target Java 17 and use Kotlin 2.2 metadata.
+Android apps need `compileSdk 36` or higher. Building Kadb from source
+requires JDK 25.
 
 ## Support Matrix
 

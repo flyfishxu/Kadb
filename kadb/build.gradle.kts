@@ -144,7 +144,7 @@ mavenPublishing {
         signAllPublications()
     }
 
-    coordinates("com.flyfishxu", "kadb", "2.1.5")
+    coordinates("com.flyfishxu", "kadb", "2.2.0")
 
     pom {
 

@@ -69,7 +69,7 @@ mavenPublishing {
         signAllPublications()
     }
 
-    coordinates("com.flyfishxu", "kadb-mdns", "2.1.5")
+    coordinates("com.flyfishxu", "kadb-mdns", "2.2.0")
 
     pom {
         name.set("Kadb mDNS")

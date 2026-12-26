@@ -45,9 +45,15 @@ permission again.
 
 ## Desktop JVM
 
-The JVM artifact uses [Java Does USB 1.3.0](https://github.com/manuelbl/JavaDoesUSB/tree/v1.3.0)
-to call native OS APIs directly. No adb executable/server, JNI bundle or libusb install
-is needed.
+For desktop USB, add [Java Does USB](https://github.com/manuelbl/JavaDoesUSB/tree/v1.3.0)
+to the JVM application. This dependency is optional so network ADB and mDNS can
+run on Java 17. Android USB Host uses the platform API.
+
+```kotlin
+dependencies {
+    runtimeOnly("net.codecrete.usb:java-does-usb:1.3.0")
+}
+```
 
 Use Java 25+ and grant native access with `--enable-native-access=ALL-UNNAMED` on the
 classpath, or `--enable-native-access=net.codecrete.usb` on the module path. Gradle

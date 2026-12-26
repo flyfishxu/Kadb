@@ -2,6 +2,12 @@
 
 This page documents the platform-specific runtime requirements and behavior differences for Kadb.
 
+## Build compatibility
+
+The Android and JVM artifacts target Java 17 and use Kotlin 2.2 metadata.
+Android apps need `compileSdk 36` or higher. Building Kadb from source
+requires JDK 25.
+
 ## Support Matrix
 
 | Area | Android | JVM | iOS 15+ |
@@ -20,6 +26,17 @@ This page documents the platform-specific runtime requirements and behavior diff
 Kadb requires Android 6.0 (API 23) or later. For [mDNS discovery](mdns.md#android),
 pass an Android `Context` to `KadbMdnsAndroid`.
 
+### Android packaging
+
+If Gradle reports duplicate `META-INF/LICENSE.md` entries from Bouncy Castle,
+merge the license files in the app module:
+
+```kotlin
+android {
+    packaging.resources.merges += "META-INF/LICENSE.md"
+}
+```
+
 ### USB Host
 
 See [Android USB](usb.md) for permission handling, connection ownership and device requirements.
@@ -34,7 +51,7 @@ in the app. Pairing requires TLS 1.3 and TLS key export.
 
 ### USB
 
-Desktop USB uses Java Does USB 1.3.0, with native OS APIs on macOS, Linux, and Windows.
+Desktop USB requires the [optional Java Does USB dependency](usb.md#desktop-jvm) on macOS, Linux, and Windows.
 Run on Java 25+ with `--enable-native-access=ALL-UNNAMED` (or grant the named
 `net.codecrete.usb` module native access when using the module path).
 See [desktop USB](usb.md#desktop-jvm) for device access and driver requirements.

@@ -17,304 +17,84 @@
 package com.flyfishxu.kadb.pair
 
 import com.flyfishxu.kadb.cert.AdbKeyPair
-import com.flyfishxu.kadb.cert.AndroidPubkey.encodeWithName
-import java.io.Closeable
-import java.io.DataInputStream
-import java.io.DataOutputStream
-import java.io.IOException
-import java.net.Socket
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.security.interfaces.RSAPublicKey
-import java.util.*
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLException
-import javax.net.ssl.SSLServerSocket
-import javax.net.ssl.SSLSocket
-import kotlin.Throws
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okio.Buffer
+import okio.IOException
+import okio.use
 
-private const val EXPORTED_KEY_LABEL = "adb-label\u0000"
-private const val EXPORT_KEY_SIZE = 64
+private const val VERSION = 1
+private const val SPAKE2_MSG = 0
+private const val PEER_INFO = 1
+private const val PEER_INFO_SIZE = 8192
+private const val ADB_RSA_PUB_KEY: Byte = 0
 
-internal class PairingConnectionCtx(
-    host: String, private val mPort: Int, pwd: ByteArray, keyPair: AdbKeyPair, deviceName: String
-) : Closeable {
-    private val mHost: String = Objects.requireNonNull(host)
-    private val mPwd: ByteArray = Objects.requireNonNull(pwd)
-    private val mPeerInfo: PeerInfo = PeerInfo(
-        PeerInfo.ADB_RSA_PUB_KEY, encodeWithName(
-            (keyPair.certificate.publicKey as RSAPublicKey), Objects.requireNonNull(deviceName)
-        )
-    )
-    private val mSslContext: SSLContext = SslUtils.getSslContext(keyPair)
-    private val mRole = Role.Client
-    private var mInputStream: DataInputStream? = null
-    private var mOutputStream: DataOutputStream? = null
-    private var mPairingAuthCtx: PairingAuthCtx? = null
-    private var mState = State.Ready
-
-    @Throws(IOException::class)
-    fun start() {
-        if (mState != State.Ready) {
-            throw IOException("Connection is not ready yet.")
-        }
-        mState = State.ExchangingMsgs
-
-        // Start worker
-        setupTlsConnection()
-        while (true) {
-            mState = when (mState) {
-                State.ExchangingMsgs -> {
-                    if (!doExchangeMsgs()) {
-                        notifyResult()
-                        throw IOException("Exchanging message wasn't successful.")
-                    }
-                    State.ExchangingPeerInfo
+internal suspend fun pairDevice(
+    host: String, port: Int, code: ByteArray, keyPair: AdbKeyPair, deviceName: String
+) {
+    try {
+        val publicKey = keyPair.encodeAdbPublicKey(deviceName)
+        currentCoroutineContext().ensureActive()
+        PairingTlsConnection(host, port, keyPair).use { transport ->
+            suspendCancellableCoroutine<Unit> { continuation ->
+                continuation.invokeOnCancellation { transport.cancel() }
+                if (continuation.isActive) {
+                    continuation.resumeWith(runCatching {
+                        transport.start()
+                        transport.exchangePeerInfo(code, publicKey)
+                    })
                 }
-
-                State.ExchangingPeerInfo -> {
-                    if (!doExchangePeerInfo()) {
-                        notifyResult()
-                        throw IOException("Could not exchange peer info.")
-                    }
-                    notifyResult()
-                    return
-                }
-
-                State.Ready, State.Stopped -> throw IOException(
-                    "Connection closed with errors."
-                )
             }
         }
-    }
-
-    private fun notifyResult() {
-        mState = State.Stopped
-    }
-
-    @Throws(IOException::class)
-    private fun setupTlsConnection() {
-        val socket: Socket = if (mRole == Role.Server) {
-            val sslServerSocket = mSslContext.serverSocketFactory.createServerSocket(mPort) as SSLServerSocket
-            sslServerSocket.accept()
-        } else { // role == Role.Client
-            Socket(mHost, mPort)
-        }
-        socket.tcpNoDelay = true
-
-        // We use custom SSLContext to allow any SSL certificates
-        val sslSocket = mSslContext.socketFactory.createSocket(socket, mHost, mPort, true) as SSLSocket
-        sslSocket.startHandshake()
-        mInputStream = DataInputStream(sslSocket.inputStream)
-        mOutputStream = DataOutputStream(sslSocket.outputStream)
-
-        // To ensure the connection is not stolen while we do the PAKE,
-        // append the exported key material from the TLS connection to the password.
-        val keyMaterial = exportKeyingMaterial(sslSocket, EXPORT_KEY_SIZE)
-        val passwordBytes = ByteArray(mPwd.size + keyMaterial.size)
-        System.arraycopy(mPwd, 0, passwordBytes, 0, mPwd.size)
-        System.arraycopy(keyMaterial, 0, passwordBytes, mPwd.size, keyMaterial.size)
-        val pairingAuthCtx =
-            PairingAuthCtx.createAlice(passwordBytes) ?: throw IOException("Unable to create PairingAuthCtx.")
-        mPairingAuthCtx = pairingAuthCtx
-    }
-
-    @Throws(SSLException::class)
-    private fun exportKeyingMaterial(sslSocket: SSLSocket, length: Int): ByteArray {
-        // Conscrypt#exportKeyingMaterial(SSLSocket socket, String label, byte[] context, int length): byte[]
-        //          throws SSLException
-        return try {
-            val conscryptClass: Class<*> = getConscryptClass()
-            val exportKeyingMaterial = conscryptClass.getMethod(
-                "exportKeyingMaterial",
-                SSLSocket::class.java,
-                String::class.java,
-                ByteArray::class.java,
-                Int::class.javaPrimitiveType
-            )
-            exportKeyingMaterial.invoke(
-                null, sslSocket, EXPORTED_KEY_LABEL, null, length
-            ) as ByteArray
-        } catch (e: SSLException) {
-            throw e
-        } catch (th: Throwable) {
-            throw SSLException(th)
-        }
-    }
-
-    @Throws(IOException::class)
-    private fun writeHeader(header: PairingPacketHeader, payload: ByteArray) {
-        val buffer =
-            ByteBuffer.allocate(PairingPacketHeader.PAIRING_PACKET_HEADER_SIZE.toInt()).order(ByteOrder.BIG_ENDIAN)
-        header.writeTo(buffer)
-        mOutputStream!!.write(buffer.array())
-        mOutputStream!!.write(payload)
-    }
-
-    @Throws(IOException::class)
-    private fun readHeader(): PairingPacketHeader? {
-        val bytes = ByteArray(PairingPacketHeader.PAIRING_PACKET_HEADER_SIZE.toInt())
-        mInputStream!!.readFully(bytes)
-        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
-        return PairingPacketHeader.readFrom(buffer)
-    }
-
-    private fun createHeader(type: Byte, payloadSize: Int): PairingPacketHeader {
-        return PairingPacketHeader(
-            PairingPacketHeader.CURRENT_KEY_HEADER_VERSION, type, payloadSize
-        )
-    }
-
-    private fun checkHeaderType(expected: Byte, actual: Byte): Boolean {
-        return expected == actual
-    }
-
-    @Throws(IOException::class)
-    private fun doExchangeMsgs(): Boolean {
-        val msg = mPairingAuthCtx!!.msg
-        val ourHeader = createHeader(PairingPacketHeader.SPAKE2_MSG, msg.size)
-        // Write our SPAKE2 msg
-        writeHeader(ourHeader, msg)
-
-        // Read the peer's SPAKE2 msg header
-        val theirHeader = readHeader()
-        if (theirHeader == null || !checkHeaderType(
-                PairingPacketHeader.SPAKE2_MSG, theirHeader.type
-            )
-        ) return false
-
-        // Read the SPAKE2 msg payload and initialize the cipher for encrypting the PeerInfo and certificate.
-        val theirMsg = ByteArray(theirHeader.payloadSize)
-        mInputStream!!.readFully(theirMsg)
-        return try {
-            mPairingAuthCtx!!.initCipher(theirMsg)
-        } catch (e: Exception) {
-            throw (IOException().initCause(e) as IOException)
-        }
-    }
-
-    @Throws(IOException::class)
-    private fun doExchangePeerInfo(): Boolean {
-        // Encrypt PeerInfo
-        val buffer = ByteBuffer.allocate(PeerInfo.MAX_PEER_INFO_SIZE).order(ByteOrder.BIG_ENDIAN)
-        mPeerInfo.writeTo(buffer)
-        val outBuffer = mPairingAuthCtx!!.encrypt(buffer.array()) ?: return false
-        // Write out the packet header
-        val ourHeader = createHeader(PairingPacketHeader.PEER_INFO, outBuffer.size)
-        // Write out the encrypted payload
-        writeHeader(ourHeader, outBuffer)
-
-        // Read in the peer's packet header
-        val theirHeader = readHeader()
-        if (theirHeader == null || !checkHeaderType(
-                PairingPacketHeader.PEER_INFO, theirHeader.type
-            )
-        ) return false
-
-        // Read in the encrypted peer certificate
-        val theirMsg = ByteArray(theirHeader.payloadSize)
-        mInputStream!!.readFully(theirMsg)
-
-        // Try to decrypt the certificate
-        val decryptedMsg = mPairingAuthCtx!!.decrypt(theirMsg) ?: return false
-
-        // The decrypted message should contain the PeerInfo.
-        if (decryptedMsg.size != PeerInfo.MAX_PEER_INFO_SIZE) {
-            return false
-        }
-        PeerInfo.readFrom(ByteBuffer.wrap(decryptedMsg))
-        return true
-    }
-
-    override fun close() {
-        Arrays.fill(mPwd, 0.toByte())
-        try {
-            mInputStream?.close()
-        } catch (_: IOException) {
-        }
-        try {
-            mOutputStream?.close()
-        } catch (_: IOException) {
-        }
-        if (mState != State.Ready) {
-            mPairingAuthCtx?.destroy()
-        }
-    }
-
-    private enum class State {
-        Ready, ExchangingMsgs, ExchangingPeerInfo, Stopped
-    }
-
-    internal enum class Role {
-        Client, Server
-    }
-
-    private class PeerInfo(private val type: Byte, data: ByteArray) {
-        private val data = ByteArray(MAX_PEER_INFO_SIZE - 1)
-
-        init {
-            System.arraycopy(data, 0, this.data, 0, data.size.coerceAtMost(MAX_PEER_INFO_SIZE - 1))
-        }
-
-        fun writeTo(buffer: ByteBuffer) {
-            buffer.put(type).put(data)
-        }
-
-        override fun toString(): String {
-            return "PeerInfo{" + "type=" + type + ", data=" + data.contentToString() + '}'
-        }
-
-        companion object {
-            const val MAX_PEER_INFO_SIZE = 1 shl 13
-            const val ADB_RSA_PUB_KEY: Byte = 0
-            // AOSP pairing PeerInfoType uses 1 for ADB_DEVICE_GUID.
-            // https://android.googlesource.com/platform/packages/modules/adb/+/1cf2f017d312f73b3dc53bda85ef2610e35a80e9/pairing_connection/include/adb/pairing/pairing_connection.h#50
-            const val ADB_DEVICE_GUID: Byte = 1
-            fun readFrom(buffer: ByteBuffer): PeerInfo {
-                val type = buffer.get()
-                val data = ByteArray(MAX_PEER_INFO_SIZE - 1)
-                buffer[data]
-                return PeerInfo(type, data)
-            }
-        }
-    }
-
-    private class PairingPacketHeader(
-        private val version: Byte, val type: Byte, val payloadSize: Int
-    ) {
-        fun writeTo(buffer: ByteBuffer) {
-            buffer.put(version).put(type).putInt(payloadSize)
-        }
-
-        override fun toString(): String {
-            return "PairingPacketHeader{version=$version, type=$type, payloadSize=$payloadSize}"
-        }
-
-        companion object {
-            const val CURRENT_KEY_HEADER_VERSION: Byte = 1
-            const val MIN_SUPPORTED_KEY_HEADER_VERSION: Byte = 1
-            const val MAX_SUPPORTED_KEY_HEADER_VERSION: Byte = 1
-            const val MAX_PAYLOAD_SIZE = 2 * PeerInfo.MAX_PEER_INFO_SIZE
-            const val PAIRING_PACKET_HEADER_SIZE: Byte = 6
-            const val SPAKE2_MSG: Byte = 0
-            const val PEER_INFO: Byte = 1
-            fun readFrom(buffer: ByteBuffer): PairingPacketHeader? {
-                val version = buffer.get()
-                val type = buffer.get()
-                val payload = buffer.getInt()
-                if (version < MIN_SUPPORTED_KEY_HEADER_VERSION || version > MAX_SUPPORTED_KEY_HEADER_VERSION) {
-                    return null
-                }
-                if (type != SPAKE2_MSG && type != PEER_INFO) {
-                    return null
-                }
-                if (payload <= 0 || payload > MAX_PAYLOAD_SIZE) {
-                    return null
-                }
-                return PairingPacketHeader(version, type, payload)
-            }
-        }
+    } finally {
+        code.fill(0)
     }
 }
 
-internal expect fun PairingConnectionCtx.getConscryptClass(): Class<*>
+private fun PairingTlsConnection.exchangePeerInfo(code: ByteArray, publicKey: ByteArray) {
+    // Bind SPAKE2 to this TLS session before exchanging the two ADB pairing frames.
+    val binding = exportKeyingMaterial()
+    val password = code + binding
+    val auth = try {
+        PairingAuthCtx.createAlice(password) ?: throw IOException("Unable to create PairingAuthCtx.")
+    } finally {
+        binding.fill(0)
+        password.fill(0)
+    }
+    try {
+        val peerMessage = exchangeFrame(SPAKE2_MSG, auth.msg)
+        val initialized = try {
+            auth.initCipher(peerMessage)
+        } catch (error: Exception) {
+            throw IOException("Invalid SPAKE2 message", error)
+        }
+        if (!initialized) throw IOException("Could not exchange SPAKE2 messages.")
+
+        val info = ByteArray(PEER_INFO_SIZE)
+        info[0] = ADB_RSA_PUB_KEY
+        publicKey.copyInto(info, destinationOffset = 1, endIndex = minOf(publicKey.size, info.size - 1))
+        val encrypted = auth.encrypt(info) ?: throw IOException("Could not encrypt peer info.")
+        val peer = auth.decrypt(exchangeFrame(PEER_INFO, encrypted))
+        if (peer?.size != PEER_INFO_SIZE) {
+            throw IOException("Invalid pairing peer info.")
+        }
+    } finally {
+        auth.destroy()
+    }
+}
+
+private fun PairingTlsConnection.exchangeFrame(type: Int, payload: ByteArray): ByteArray {
+    // ADB pairing header: version, type, big-endian payload length.
+    val header = Buffer().writeByte(VERSION).writeByte(type).writeInt(payload.size).readByteArray()
+    write(header)
+    write(payload)
+    readFully(header)
+    val response = Buffer().write(header)
+    if (response.readByte().toInt() != VERSION || response.readByte().toInt() != type) {
+        throw IOException("Unexpected pairing frame header")
+    }
+    val size = response.readInt()
+    if (size !in 1..(2 * PEER_INFO_SIZE)) throw IOException("Invalid pairing payload size: $size")
+    return ByteArray(size).also { readFully(it) }
+}

@@ -17,7 +17,7 @@ data class KadbOptions(
  * Policy for host-side `delayed_ack` feature advertisement.
  */
 enum class DelayedAckMode {
-    /** Follow the platform default: JVM honors `ADB_BURST_MODE=1`, Android keeps it disabled. */
+    /** JVM and iOS honor `ADB_BURST_MODE=1`. Android keeps delayed ACK disabled. */
     AOSP_DEFAULT,
 
     /** Always advertise `delayed_ack` for this Kadb instance. */

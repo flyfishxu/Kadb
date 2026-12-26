@@ -4,36 +4,21 @@ This page documents the platform-specific runtime requirements and behavior diff
 
 ## Support Matrix
 
-| Area | Android | JVM |
-| --- | --- | --- |
-| Direct `adbd` connection | Yes | Yes |
-| Shell / shell v2 | Yes | Yes |
-| File transfer | Yes | Yes |
-| APK install / uninstall | Yes | Yes |
-| TCP forward | Yes | Yes |
-| Wireless pairing | Yes | Yes |
-| Optional mDNS discovery | Yes | Yes |
-| USB Host discovery / connection | Yes, `KadbUsb` | Yes, `KadbUsb` (Java 25+) |
-
-## Pairing Requirements
-
-Pairing has stricter requirements than the rest of the library:
-
-- SPAKE2 support
-- TLS 1.3 support
-- TLS exporter support required by the pairing flow
-
-Basic connect / shell / sync / install usage does not require the same provider setup as pairing.
+| Area | Android | JVM | iOS 15+ |
+| --- | --- | --- | --- |
+| Direct `adbd` connection | Yes | Yes | Yes, TCP |
+| Shell / shell v2 | Yes | Yes | Yes |
+| File transfer | Yes | Yes | Yes, Okio `Path` / `Source` / `Sink` |
+| APK install / uninstall | Yes | Yes | Yes, use `installMultiplePaths` for split APKs |
+| TCP forward | Yes | Yes | Yes |
+| Wireless pairing | Yes | Yes | Yes |
+| Optional mDNS discovery | Yes | Yes | `KadbMdnsIos` |
+| USB Host discovery / connection | Yes, `KadbUsb` | Yes, `KadbUsb` (Java 25+) | No |
 
 ## Android
 
-### Runtime baseline
-
-- `minSdk 23`
-- direct client features are supported on Android targets
-- pairing support depends on TLS provider availability
-- optional mDNS discovery is provided by `com.flyfishxu:kadb-mdns`
-- mDNS discovery requires an explicit Android `Context` and uses platform `NsdManager`
+Kadb requires Android 6.0 (API 23) or later. For [mDNS discovery](mdns.md#android),
+pass an Android `Context` to `KadbMdnsAndroid`.
 
 ### USB Host
 
@@ -41,66 +26,46 @@ See [Android USB](usb.md) for permission handling, connection ownership and devi
 
 ### Pairing
 
-Android pairing needs:
-
-- SPAKE2 support
-- a TLS 1.3-capable provider
-
-In practice:
-
-- Android 9 and newer can usually use the platform provider
-- Android 6 to 8 usually need a custom Conscrypt dependency
-
-If TLS 1.3 is unavailable, Kadb fails pairing rather than falling back to an older TLS version.
+Kadb uses the platform Conscrypt provider for wireless pairing on Android 10
+and later. On Android 6 through 9, include `org.conscrypt:conscrypt-android`
+in the app. Pairing requires TLS 1.3 and TLS key export.
 
 ## JVM
-
-### Runtime baseline
-
-The JVM target supports:
-
-- direct `adbd` connection
-- shell
-- sync push / pull
-- APK install / uninstall
-- TCP forward
-- wireless pairing
-- optional mDNS discovery through `com.flyfishxu:kadb-mdns`
-
-The JVM mDNS implementation uses JmDNS internally and does not require Android concepts such as `Context`.
 
 ### USB
 
 Desktop USB uses Java Does USB 1.3.0, with native OS APIs on macOS, Linux, and Windows.
 Run on Java 25+ with `--enable-native-access=ALL-UNNAMED` (or grant the named
 `net.codecrete.usb` module native access when using the module path).
-See [desktop USB](usb.md#desktop-jvm) for permissions, driver requirements and testing.
-Only macOS arm64 has been hardware-validated in this checkout.
+See [desktop USB](usb.md#desktop-jvm) for device access and driver requirements.
 
 ### Pairing
 
-On JVM, pairing requires a Conscrypt runtime dependency.
-
-Recommended setup:
+Add Conscrypt to the JVM runtime classpath for wireless pairing.
 
 ```kotlin
 dependencies {
-    implementation("com.flyfishxu:kadb:2.1.5")
+    implementation("com.flyfishxu:kadb:2.2.0")
     implementation("org.conscrypt:conscrypt-openjdk-uber:2.5.2")
 }
 ```
 
-Without Conscrypt on the classpath, pairing fails with an explicit runtime error.
+## iOS
+
+Kadb supports iOS 15+ on arm64 devices (`iosArm64`) and Apple Silicon simulators
+(`iosSimulatorArm64`). Run shell commands, file transfers, and APK installations
+off the main thread. Kadb bundles [BoringSSL](../kadb/third_party/boringssl/LICENSE) for wireless pairing.
+
+In your app's `Info.plist`, configure local network access for the features you use.
+
+- **LAN connections** — Set `NSLocalNetworkUsageDescription` to explain why the app connects to Android devices.
+- **Bonjour discovery** — For `KadbMdnsIos`, add the [service types](mdns.md#service-types) to `NSBonjourServices`. The defaults are `_adb._tcp`, `_adb-tls-connect._tcp`, and `_adb-tls-pairing._tcp`.
 
 ## Identity and Host Auth
 
-Kadb uses a private-key-first host identity model on every platform:
-
-- the private key is the persisted source of truth
-- certificates are generated from that key at runtime
-- optional extra private keys can be supplied for AOSP-style multi-key host auth
-
-Further detail: [kadbcert.md](kadbcert.md)
+By default, Kadb keeps its host key in memory. Configure a
+[persistent key store](kadbcert.md#configure) before pairing to reuse the
+same identity across app restarts.
 
 ## Related Docs
 

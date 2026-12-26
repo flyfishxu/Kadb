@@ -1,78 +1,52 @@
-# KadbCert
+# Host identity with KadbCert
 
-Object: `com.flyfishxu.kadb.cert.KadbCert`
-
-`KadbCert` uses a private-key-first identity model:
-
-- Private key is the persisted source of truth.
-- Certificate is always generated from the private key at runtime.
-- Importing a certificate only affects the current in-memory identity; persistence stores the private key only.
+`KadbCert` manages the host identity shared by Kadb clients. The default store
+keeps the private key in memory. To reuse the same identity after an app restart,
+configure a persistent store before pairing or connecting.
 
 ## Configure
 
-```kotlin
-val store = OkioFilePrivateKeyStore(
-    privateKeyPath = "/path/to/private_key.pem".toPath()
-)
-
-KadbCert.configure(
-    store = store,
-    policy = KadbCertPolicy(),
-    additionalPrivateKeysPem = emptyList()
-)
-```
-
-## APIs
+Pass an Okio path in your app's private storage.
 
 ```kotlin
-KadbCert.ensureReady(): KadbIdentitySnapshot
-KadbCert.rotate(): KadbIdentitySnapshot
-KadbCert.importIdentity(privateKeyPem: ByteArray, certificatePem: ByteArray? = null): KadbIdentitySnapshot
-KadbCert.importPrivateKey(privateKeyPem: ByteArray): KadbIdentitySnapshot
-KadbCert.exportIdentityOrNull(): KadbIdentitySnapshot?
-KadbCert.exportPrivateKeyOrNull(): ByteArray?
-KadbCert.clear()
+import com.flyfishxu.kadb.cert.KadbCert
+import com.flyfishxu.kadb.cert.OkioFilePrivateKeyStore
+import okio.Path
+
+fun configureIdentity(keyPath: Path) {
+    KadbCert.configure(store = OkioFilePrivateKeyStore(keyPath))
+}
 ```
 
-## Store Contract
+For custom storage, implement `KadbPrivateKeyStore` with `readPrivateKeyPem()`,
+`writePrivateKeyPemAtomic(...)`, and `clear()`.
 
-`KadbPrivateKeyStore` is intentionally minimal:
+## Manage the identity
 
-- `readPrivateKeyPem()`
-- `writePrivateKeyPemAtomic(...)`
-- `clear()`
+| Method | Behavior |
+| --- | --- |
+| `ensureReady()` | Load the stored key or generate one and return the identity snapshot. |
+| `rotate()` | Generate and save a new key. Devices may require authorization again. |
+| `importPrivateKey(privateKeyPem)` | Save an existing PKCS#8 PEM private key. |
+| `importIdentity(privateKeyPem, certificatePem)` | Use a valid matching certificate for the current session. Only the private key is saved. |
+| `exportIdentityOrNull()` | Return the default identity snapshot, or `null` if no key exists. |
+| `exportPrivateKeyOrNull()` | Return the default private key in PEM format, or `null` if absent. |
+| `clear()` | Remove the stored key and reset the in-memory identity. |
 
-Kadb persists only the private key. X.509 certificates are derived on demand from that key.
+Kadb generates a certificate when it loads a stored key. The certificate
+fingerprint and expiration date can change even when the private key stays the same.
 
-`additionalPrivateKeysPem` is an in-memory-only host key ring. It lets Kadb mirror AOSP host behavior more closely:
+## Additional keys
 
-- classic `AUTH` will try every configured private key before sending the default user public key
-- TLS client auth will prefer the key requested by the device CA issuer list when a match exists
-- pairing still uses the default persisted user key, matching current AOSP host behavior
-- malformed optional keys are ignored; they do not block the default persisted key from being used
+Pass extra PEM keys to `KadbCert.configure(additionalPrivateKeysPem = ...)` alongside
+the store. Kadb keeps them in memory and ignores malformed entries. Classic ADB
+authentication tries the default key first, then the extra keys. TLS can select
+a matching key requested by the device. Pairing and exports use the default key.
 
-## Policy Defaults
+## Policy defaults
 
-`KadbCertPolicy` defaults:
+`KadbCertPolicy` supports RSA-2048 keys. Generated certificates default to
+3,650 days of validity and the subject `C=US, O=Android, CN=Adb`.
 
-- `keySizeBits = 2048`
-- `certValidityDays = 3650`
-- `autoHealInvalidPrivateKey = true`
-- Subject defaults aligned with AOSP profile: `C=US, O=Android, CN=Adb`
-
-## Certificate Profile
-
-Generated certificate profile:
-
-- Serial number: `1`
-- Validity: `now` to `now + 10 years`
-- Signature: `SHA256withRSA`
-- Extensions: `BasicConstraints`, `KeyUsage`, `SubjectKeyIdentifier`
-
-## Notes
-
-- `Kadb.create()` / `Kadb.pair()` APIs are unchanged.
-- `SslUtils` cache is keyed by certificate fingerprint, so certificate rotation/invalidation rebuilds `SSLContext`.
-- `KadbIdentitySnapshot` is a runtime materialization. With the same persisted private key, `certificatePem`,
-  `fingerprintSha256`, and `notAfterEpochMillis` can change if the certificate generation policy changes.
-- `additionalPrivateKeysPem` does not change `KadbIdentitySnapshot`; the snapshot always describes the default persisted key.
+By default, Kadb replaces a stored private key it cannot parse. Set
+`autoHealInvalidPrivateKey = false` to report the error and preserve the stored data.

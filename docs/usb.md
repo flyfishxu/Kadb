@@ -2,12 +2,8 @@
 
 ## Android USB Host
 
-The Android target exposes `com.flyfishxu.kadb.usb.KadbUsb` for direct ADB over USB.
-It uses Android's USB Host API, without a bundled adb executable or native USB library.
-The desktop JVM target has its own context-free API, described below.
-
-The controlling Android device must support USB Host/OTG. Use a data-capable cable;
-the target must expose an ADB interface and have USB debugging enabled.
+Enable USB debugging on the target device and use a data-capable cable.
+The controlling Android device must support USB Host (OTG).
 
 Declare the optional feature in the application manifest:
 
@@ -18,7 +14,7 @@ Declare the optional feature in the application manifest:
 Enumerate and let the user choose a device:
 
 ```kotlin
-val manager = context.getSystemService(UsbManager::class.java)
+val manager = requireNotNull(context.getSystemService(UsbManager::class.java))
 val devices = KadbUsb.devices(manager)
 ```
 
@@ -38,20 +34,14 @@ withContext(Dispatchers.IO) {
 }
 ```
 
-`create` is lazy: the first command opens the interface and authenticates using the
-existing `KadbCert` identity. Shell, sync, installation and TCP forwarding APIs are
-the same as for a network connection. TCP keepalive options do not apply to USB.
+The first command opens the ADB interface and authenticates with the
+[host identity](kadbcert.md). Share one Kadb client per device across concurrent
+operations. Close each stream when its operation ends.
 
-Keep **one Kadb instance per physical USB device** and multiplex operations through
-its independent ADB streams. Do not create separate clients for health probes,
-installation progress or screen streaming. Close an operation's stream when it
-ends; close Kadb only when the entire device session ends.
-
-The transport cancels pending reads on close/detach. The application must bound
-initial authorization waiting and close the pending Kadb when the user cancels;
-`withTimeout` alone cannot interrupt blocking Kadb calls. Individual USB writes
-have a bounded timeout. After unplug/replug, enumerate, select and check permission
-again; USB bus addresses must not be persisted as device identity.
+If the device is waiting for authorization, set a deadline in the app and close
+the client on timeout or cancellation. A coroutine timeout alone cannot interrupt
+a blocking USB call. After reconnecting the cable, enumerate devices and check
+permission again.
 
 ## Desktop JVM
 
@@ -80,46 +70,15 @@ KadbUsb.create(selected).use { kadb ->
 }
 ```
 
-`KadbUsbDevice` is a handle for the current attachment. Re-enumerate after unplug/replug;
-`isConnected` describes physical attachment, not ADB authorization. Discovery only
-returns interfaces matching ADB's `ff/42/01` class/subclass/protocol with bulk IN/OUT
-endpoints. Opening is lazy and claims the selected ADB interface, including an alternate
-setting when needed. Closing aborts transfers and releases the interface/device.
-Keep one client per device; use separate streams for concurrent operations.
+Use one client per device. The first command claims the ADB interface and may
+trigger an authorization prompt for the [host identity](kadbcert.md). Closing
+the client releases the interface. After unplugging a device, enumerate it again.
+`isConnected` reports physical attachment only.
 
-Configure a persistent `KadbCert` identity as documented in [Host Identity](kadbcert.md).
-The device may prompt to authorize that identity. There is no Android host permission
-dialog on desktop. The library does not stop other USB owners or change OS drivers.
+If another tool owns the ADB interface, release it before connecting.
 
-- macOS: the interface must be available; a running adb server can own it exclusively.
-- Linux: needs libudev/systemd and USB device permissions (typically a udev rule).
-- Windows: requires a compatible WinUSB driver for the ADB interface.
+- On macOS, check whether a running adb server holds the interface.
+- On Linux, install libudev/systemd and grant USB device access, typically with a udev rule.
+- On Windows, use a compatible WinUSB driver for the ADB interface.
 
 These platform requirements follow the [backend documentation](https://github.com/manuelbl/JavaDoesUSB/tree/v1.3.0#platform-specific-considerations).
-
-### Desktop hardware test
-
-The explicit `desktopUsbSmoke` task is separate from ordinary unit tests. Without a
-serial it only lists available ADB-capable devices:
-
-```sh
-./gradlew :kadb:desktopUsbSmoke
-./gradlew :kadb:desktopUsbSmoke -PusbSerial=YOUR_USB_SERIAL
-```
-
-The second command checks shell, file integrity, concurrent streams, cancellation and
-reconnection. It creates temporary files on the target and removes them during cleanup.
-The harness stores its test identity under `kadb/build/usb-smoke`; approve it on the
-target when prompted. To reuse an existing identity without modifying its key file,
-pass `-PusbKey=/absolute/path/to/adbkey`.
-
-Ensure adb or another tool has released the device. If that adb backend supports it,
-use `adb -s SERIAL detach` / `attach`; otherwise stop and restore the adb server around
-the run, accounting for active wireless debug sessions. Kadb never does this automatically.
-
-## Validation limits
-
-Basic USB operations have been exercised on Android and macOS arm64. Windows and
-Linux still need hardware validation. Desktop APK installation, physical hot unplug,
-initial authorization denial and scrcpy have not been validated end to end.
-An initial-handshake timeout was observed on Android and remains undiagnosed.
